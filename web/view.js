@@ -147,7 +147,7 @@ function measure({ min, max }) {
     const element = document.createElement('span');
     element.textContent = text;
     labels.append(element);
-    dimensions.push({ element, at: p.clone().add(q).multiplyScalar(.5) });
+    dimensions.push({ element, ends: [p, q], at: p.clone().add(q).multiplyScalar(.5) });
   };
   add([min.x, min.y - o, min.z], [max.x, min.y - o, min.z], [0, t, 0], `${(max.x - min.x).toFixed(1)}`);
   add([max.x + o, min.y, min.z], [max.x + o, max.y, min.z], [t, 0, 0], `${(max.y - min.y).toFixed(1)}`);
@@ -349,10 +349,20 @@ export function frame(keepAngle = false) {
   if (keepAngle) out.set(camera.position.x - controls.target.x, controls.target.z - camera.position.z, camera.position.y - controls.target.y).normalize();
   const right = new THREE.Vector3(0, 0, 1).cross(out).normalize(), up = out.clone().cross(right);
   const tanY = Math.tan(camera.fov * Math.PI / 360), tanX = tanY * camera.aspect;
+  const { clientWidth: w, clientHeight: h } = canvas;
   let distance = 0;
-  for (let i = 0; i < 8; i++) {
-    const corner = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(center);
-    distance = Math.max(distance, corner.dot(out) + Math.max(Math.abs(corner.dot(right)) / tanX, Math.abs(corner.dot(up)) / tanY));
+  /** Backs away until the point clears every edge by the given pixels. */
+  const fit = (point, padX = 0, padY = 0) => {
+    point.sub(center);
+    distance = Math.max(distance, point.dot(out) + Math.max(
+      Math.abs(point.dot(right)) / (tanX * (1 - 2 * padX / w)), Math.abs(point.dot(up)) / (tanY * (1 - 2 * padY / h))));
+  };
+  for (let i = 0; i < 8; i++)
+    fit(new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z));
+  // Labels keep their pixel size however small the part looks, so they need room of their own.
+  for (const { element, at, ends } of dimensions) {
+    for (const end of ends) fit(end.clone().applyMatrix4(partGroup.matrix), 4, 4);
+    fit(at.clone().applyMatrix4(partGroup.matrix), element.offsetWidth / 2 + 4, element.offsetHeight / 2 + 4);
   }
   bench.localToWorld(controls.target.copy(center));
   bench.localToWorld(camera.position.copy(center).addScaledVector(out, distance * 1.04));
@@ -439,7 +449,11 @@ function draw() {
   const { clientWidth: w, clientHeight: h } = canvas;
   for (const { element, at } of dimensions) {
     spot.copy(at).applyMatrix4(partGroup.matrixWorld).project(camera);
-    element.style.transform = `translate(${((spot.x + 1) / 2 * w).toFixed(1)}px, ${((1 - spot.y) / 2 * h).toFixed(1)}px) translate(-50%, -50%)`;
+    // After turning or zooming, a label near the edge slides inward whole; one whose line has left goes away.
+    const halfX = element.offsetWidth / 2 + 4, halfY = element.offsetHeight / 2 + 4;
+    const x = THREE.MathUtils.clamp((spot.x + 1) / 2 * w, halfX, w - halfX), y = THREE.MathUtils.clamp((1 - spot.y) / 2 * h, halfY, h - halfY);
+    element.style.visibility = Math.max(Math.abs(spot.x), Math.abs(spot.y), Math.abs(spot.z)) > 1 ? 'hidden' : '';
+    element.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
   }
 }
 controls.addEventListener('change', invalidate);

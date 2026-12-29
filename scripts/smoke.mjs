@@ -175,5 +175,34 @@ await verify(async (page, checkPage) => {
   assert.deepEqual(await errors(), ['empty']);
   await page.click('#reset');
   await sound();
+
+  // 좁은 화면에서도 치수 세 개가 잘리지 않고, 표시된 값이 설계 치수와 같다
+  const labels = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const v = document.querySelector('#viewport').getBoundingClientRect();
+    done([...document.querySelectorAll('#labels span')].map(e => {
+      const r = e.getBoundingClientRect();
+      return { text: e.textContent, hidden: e.style.visibility === 'hidden', whole: r.left >= v.left && r.right <= v.right && r.top >= v.top && r.bottom <= v.bottom };
+    }));
+  }))));
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const product of ['rack', 'tray', 'cup']) {
+    await page.click(`[data-product=${product}]`);
+    const { size } = await sound();
+    for (const view of ['xray', 'section', 'bed', 'solid']) {
+      await page.click(`[data-view="${view}"]`);
+      await page.click('#recenter');
+      const shown = await labels();
+      assert.deepEqual(shown.map(l => l.text), size.map(v => v.toFixed(1)));
+      assert.ok(shown.every(l => l.whole && !l.hidden), `${product} ${view} 390px 치수 잘림: ${JSON.stringify(shown)}`);
+    }
+  }
+  // 시점을 돌린 뒤에도 보이는 치수는 글자 전체가 보인다
+  await page.locator('#viewport').scrollIntoViewIfNeeded();
+  const stage = await page.locator('#viewport').boundingBox();
+  await page.mouse.move(stage.x + 20, stage.y + stage.height - 30);
+  await page.mouse.down();
+  await page.mouse.move(stage.x + 150, stage.y + stage.height - 60, { steps: 5 });
+  await page.mouse.up();
+  assert.ok((await labels()).every(l => l.hidden || l.whole));
   await checkPage();
 });
