@@ -26,6 +26,7 @@ public sealed class Designer(IReadOnlyDictionary<string, Shape> shapes, Request 
 
     readonly List<Check> _checks = [];
     readonly List<Placement> _placements = [];
+    readonly List<Point[]> _outlines = [];
     readonly double _gap = request.Gap, _wall = request.Wall;
     double _minSpacing = -1;
 
@@ -79,9 +80,19 @@ public sealed class Designer(IReadOnlyDictionary<string, Shape> shapes, Request 
         double plate = _wall + 1.5, height = _wall + request.CupDepth, top = height + Tab;
         // Radii of the cutting polygon's corners; its flats touch the measured radius plus the gap.
         var radii = Array.ConvertAll(request.Items, i => (shapes[i.Model].RadiusUpTo(request.CupDepth) + _gap) / Math.Cos(Math.PI / 96));
-        var xs = Row(Array.ConvertAll(radii, r => r * 2), _wall);
+        // A tapered cup can be wider at the lip than at the cut. Leave room for both the lip and the wall.
+        var rims = Array.ConvertAll(request.Items, i => shapes[i.Model].Radius.Max());
+        var widths = new double[radii.Length];
+        for (var i = 0; i < widths.Length; i++)
+            widths[i] = Math.Max(2 * radii[i], 2 * (rims[i] + _gap) - _wall);
+        var xs = Row(widths, _wall);
         var centers = new Point[xs.Length];
-        for (var i = 0; i < xs.Length; i++) centers[i] = (xs[i], -(plate + .8 + radii[i]));
+        for (var i = 0; i < xs.Length; i++)
+        {
+            var atTab = shapes[request.Items[i].Model].RadiusUpTo(request.CupDepth + Tab);
+            var setback = Math.Max(plate + Math.Max(.8 + radii[i], atTab + _gap), rims[i] + _gap);
+            centers[i] = (xs[i], -setback);
+        }
 
         double left = double.MaxValue, right = double.MinValue;
         for (var i = 0; i < xs.Length; i++)
@@ -96,27 +107,42 @@ public sealed class Designer(IReadOnlyDictionary<string, Shape> shapes, Request 
         var code = new StringBuilder($"units(\"mm\")\nbody = extrude2d({List(body)},0,{N(top)})");
         code.Append($"\n | cut(box({N(width + 20)},300,{N(Tab + 1)},at=({N((left + right) / 2)},{N(-plate - 150)},{N(height + (Tab + 1) / 2)})))");
         var volume = Layout.Area(body) * height + width * plate * Tab;
-        // Each cup and its drain are one cutter, so no two cut faces ever coincide. Turning the 96-sided
-        // cutters by a fraction of a side keeps their corners off the body's symmetry lines, where the
-        // solver would have to nudge them; the caller tries another Twist when it still refuses.
-        var cutters = xs.Select((x, i) =>
-            $"revolve([(0,-1),({N(DrainRadius)},-1),({N(DrainRadius)},{N(_wall)}),({N(radii[i])},{N(_wall)}),({N(radii[i])},{N(height + 1)}),(0,{N(height + 1)})],segs=96) | rot(0,0,{N(request.Twist)}) | move({N(x)},{N(centers[i].Y)},0)");
+        // Deep collars and small drains in the same revolved cutter cause grazing seams in long rows.
+        // Cut the two levels separately, extending each cylinder a millimetre past the exposed faces.
+        var boreHeight = request.CupDepth + 1;
+        var cutters = centers.Select((p, i) =>
+            $"cyl({N(radii[i])},{N(boreHeight)},segs=96) | rot(0,0,{N(request.Twist)}) | move({N(p.X)},{N(p.Y)},{N(_wall + boreHeight / 2)})");
+        var drains = centers.Select(p => $"({N(p.X)},{N(p.Y)},{N(_wall / 2)})");
         code.Append($"\n | cut([{string.Join(',', cutters)}])");
+        code.Append($"\n | cut(cyl({N(DrainRadius)},{N(_wall + 2)},segs=32),at=[{string.Join(',', drains)}])");
         for (var i = 0; i < xs.Length; i++)
         {
             var r = radii[i];
-            volume -= Disc(r, 96) * request.CupDepth + Disc(DrainRadius, 96) * _wall;
+            volume -= Disc(r, 96) * request.CupDepth + Disc(DrainRadius, 32) * _wall;
 
             var item = request.Items[i];
             var shape = shapes[item.Model];
             Affine pose = new(0, 1, 0, xs[i], 0, 0, 1, centers[i].Y - shape.Thick / 2, 1, 0, 0, _wall);
             Add(item, xs[i], centers[i].Y, false, shape, pose, [(0, 0, request.CupDepth + 20)],
                 Layout.Place(Layout.Circle(radii[i]), xs[i], centers[i].Y, false), height);
-            if (request.CupDepth < shape.Length * .3)
+            if (request.CupDepth >= shape.Length)
+                Error("buried", $"{shape.Name} 높이는 {N(shape.Length, 1)} mm입니다. 꺼낼 수 있도록 컵 깊이를 줄이세요.", item.Id);
+            else if (request.CupDepth < shape.Length * .3)
                 Warn("shallow", $"{Name(item.Model)} 높이 {N(shape.Length, 1)} mm 중 {N(request.CupDepth)} mm만 잡아 넘어질 수 있습니다.", item.Id);
         }
         volume -= Screws(code, left, right, plate, height + Tab / 2) + Corners(code, left, right, top, plate, true);
         Spacing(_wall);
+        if (!request.Auto)
+        {
+            for (var i = 0; i < centers.Length; i++)
+                for (var j = i + 1; j < centers.Length; j++)
+                {
+                    double dx = xs[i] - xs[j], dy = centers[i].Y - centers[j].Y;
+                    var clearance = rims[i] + rims[j];
+                    if (clearance > radii[i] + radii[j] + _wall && dx * dx + dy * dy < clearance * clearance)
+                        Error("collision", "홀더 위에서 컵의 가장 넓은 부분이 겹칩니다. 더 띄워 주세요.", request.Items[i].Id, request.Items[j].Id);
+                }
+        }
         double[] size = [width, depth, top];
         Printable(size);
         return Finish(code.ToString(), $" | move({N(-left)},{N(depth)},0)", size, size, volume);
@@ -126,8 +152,10 @@ public sealed class Designer(IReadOnlyDictionary<string, Shape> shapes, Request 
     Point[] CupBody(Point[] centers, double[] radii, double left, double right, double plate)
     {
         var xs = new SortedSet<double> { left, right };
+        // Sculta lists allow 512 points. Reserve room for the straight sides and the back.
+        const int segments = 48;
         for (var i = 0; i < centers.Length; i++)
-            for (var k = 0; k <= 64; k++) xs.Add(Math.Round(centers[i].X - (radii[i] + _wall) * Math.Cos(Math.PI * k / 64), 4));
+            for (var k = 0; k <= segments; k++) xs.Add(Math.Round(centers[i].X - (radii[i] + _wall) * Math.Cos(Math.PI * k / segments), 4));
         // Stations of neighbouring cups can nearly coincide; hair-thin facets would break the solid.
         var stations = new List<double> { left };
         foreach (var x in xs)
@@ -355,6 +383,7 @@ public sealed class Designer(IReadOnlyDictionary<string, Shape> shapes, Request 
     void Add(Item item, double x, double y, bool turn, Shape shape, Affine pose, (double X, double Y, double Z)[] path, Point[] footprint, double z)
     {
         Poses.Add((item.Id, shape, pose, path));
+        _outlines.Add(footprint);
         _placements.Add(new(item.Id, item.Model, x, y, turn, pose.After(shape.FromModel).ToColumns(),
             [.. path.SelectMany(p => new[] { p.X, p.Y, p.Z })], [.. footprint.SelectMany(p => new[] { p.X, p.Y })], z));
     }
@@ -362,11 +391,16 @@ public sealed class Designer(IReadOnlyDictionary<string, Shape> shapes, Request 
     /// <summary>Checks every pair of openings for the material that must remain between them.</summary>
     void Spacing(double required)
     {
-        var outlines = _placements.Select(p => p.Footprint.Chunk(2).Select(c => (c[0], c[1])).ToArray()).ToArray();
-        for (var i = 0; i < outlines.Length; i++)
-            for (var j = i + 1; j < outlines.Length; j++)
+        var bounds = _outlines.Select(Layout.Bounds).ToArray();
+        for (var i = 0; i < _outlines.Count; i++)
+            for (var j = i + 1; j < _outlines.Count; j++)
             {
-                var gap = Layout.Gap(outlines[i], outlines[j]);
+                // Skip distant pairs only if they can neither collide nor improve the minimum.
+                var p = bounds[i];
+                var q = bounds[j];
+                var cutoff = _minSpacing < 0 ? double.MaxValue : Math.Max(required, _minSpacing);
+                if (p.X0 - q.X1 >= cutoff || q.X0 - p.X1 >= cutoff || p.Y0 - q.Y1 >= cutoff || q.Y0 - p.Y1 >= cutoff) continue;
+                var gap = Layout.Gap(_outlines[i], _outlines[j]);
                 _minSpacing = _minSpacing < 0 ? gap : Math.Min(_minSpacing, gap);
                 if (gap >= required - .005) continue;
                 string a = Name(_placements[i].Model), b = Name(_placements[j].Model);
@@ -392,15 +426,7 @@ public sealed class Designer(IReadOnlyDictionary<string, Shape> shapes, Request 
     /// <summary>Picks the particle that fits a Korean word's final consonant.</summary>
     static string Join(string word, string closed, string open) => word + ((word[^1] - '가') % 28 > 0 ? closed : open);
 
-    static string Name(string model) => model switch
-    {
-        "food_beverage_bottledWater_f01" => "물병",
-        "food_beverage_can_n01" => "캔",
-        "handTool_wrench_1_2in_b01" => "렌치",
-        "handTool_screwdriver_phillips_ph1_a01" => "드라이버",
-        "handTool_hammer_rubberMallet_a01" => "고무망치",
-        _ => model
-    };
+    string Name(string model) => shapes[model].Name;
 
     static string N(double value, int digits = 4) => Math.Round(value, digits).ToString("0.####", CultureInfo.InvariantCulture);
     static string List(Point[] points) => $"[{string.Join(',', points.Select(p => $"({N(p.X)},{N(p.Y)})"))}]";

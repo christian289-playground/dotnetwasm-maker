@@ -25,7 +25,7 @@
       <span id="status" role="status">불러오는 중…</span>
     </div>
 
-    <div class="workshop">
+    <div class="workshop" inert>
       <section class="stage panel" aria-label="설계 화면">
         <div class="stage-top">
           <div class="segments" id="products" role="group" aria-label="만들 제품">
@@ -59,8 +59,21 @@
 
       <aside class="controls panel" aria-label="설계 조건">
         <section>
-          <h2>담을 물건</h2>
-          <ul id="objects"></ul>
+          <div class="catalog-heading">
+            <h2>담을 물건 <span id="model-count"></span></h2>
+            <output id="item-count" aria-label="담은 수와 최대 수"></output>
+            <button id="clear-items">비우기</button>
+          </div>
+          <div id="categories" class="segments quiet" role="group" aria-label="물건 분류" data-tray hidden>
+            <button data-category="all">전체</button>
+            <button data-category="drinks">음료</button>
+            <button data-category="tools">공구</button>
+            <button data-category="life">생활</button>
+            <button data-category="selected">담은 것</button>
+          </div>
+          <ul id="objects" aria-label="담을 물건 목록"></ul>
+          <p id="empty-selection" class="hint" hidden>다른 분류에서 물건을 추가해 주세요.</p>
+          <button id="sample-tray" data-tray hidden>10개 예시로 바꾸기</button>
           <div class="move" id="move" hidden>
             <strong id="move-name"></strong>
             <div class="toolbar">
@@ -121,7 +134,7 @@
     </div>
 
     <section class="guide">
-      <div><h2>사용법</h2><p>제품을 고르고 담을 물건 수를 정하면 자리를 자동으로 잡습니다. 물건을 끌거나 고른 뒤 <kbd>←</kbd> <kbd>→</kbd>로 옮기고, 서랍에서는 <kbd>R</kbd>로 돌립니다. 빈 곳을 끌면 시점이 바뀝니다.</p></div>
+      <div><h2>사용법</h2><p>제품마다 최대 10개를 담을 수 있습니다. 서랍에서는 20종을 분류별로 고르거나 10개 예시를 불러오세요. 물건을 끌거나 고른 뒤 <kbd>←</kbd> <kbd>→</kbd>로 옮기고, 서랍에서는 <kbd>R</kbd>로 돌립니다. 빈 곳을 끌면 시점이 바뀝니다.</p></div>
       <div><h2>계산하는 것</h2><p>C#이 모형의 단면을 재서 구멍을 정하고, Sculta가 만든 실제 형상에 물건 표면의 점을 넣었다 빼며 부딪히는지 확인합니다. 내보낸 파일도 다시 읽어 크기와 닫힌 면을 검사합니다.</p></div>
       <div><h2>계산하지 않는 것</h2><p>하중, 나사가 버티는 힘, 출력 수축은 판정하지 않습니다. 모형 치수는 실제 제품과 다를 수 있으니 물건을 재 보고 작은 시험 조각부터 출력하세요.</p></div>
     </section>
@@ -158,8 +171,9 @@
         </article>
         <article>
           <h3>배치와 형상 생성</h3>
-          <p>서랍 정리함은 물건 순서와 90° 회전을 바꿔 가며 왼쪽 아래부터 채우고, 서랍과 출력판에 들어가는 가장 작은 배치를 고릅니다. 네 개까지는 모든 순서를, 그보다 많으면 큰 물건부터 놓는 순서 세 가지를 비교합니다.</p>
-          <p>원형 구멍은 96각형입니다. 각진 면이 물건 쪽으로 파고들지 않도록 원 바깥에 접하게 그립니다. 절단면이 몸체의 모서리를 스치면 Sculta가 근삿값을 쓰지 않고 거절하므로, 컵 구멍을 한꺼번에 파고 그래도 거절되면 절단체를 조금 돌려 다시 시도합니다.</p>
+          <p>서랍은 물건의 순서와 방향을 바꿔 가며 왼쪽 아래부터 채웁니다. 네 개까지는 모든 순서를, 그보다 많으면 크기 기준 세 가지로 정렬한 순서를 비교합니다.</p>
+          <p>일곱 개부터는 각 순서의 첫 네 개만 회전 조합 16가지를 모두 시도합니다. 나머지는 하나씩 놓을 때 두 방향을 비교해 고릅니다. 열 개를 담아도 빠르게 배치할 수 있지만 항상 가장 작은 배치를 찾는 것은 아닙니다.</p>
+          <p>물건이 들어가는 원형 구멍은 96각형입니다. 각진 면이 물건 쪽으로 파고들지 않도록 원 바깥에 접하게 그립니다. 컵 홀더의 큰 홈과 작은 배수구는 두 단계로 나눠 팝니다. 절단면이 모서리를 스쳐 Sculta가 형상 생성을 거절하면 홈을 만드는 원통을 조금 돌려 다시 시도합니다.</p>
         </article>
         <article>
           <h3>두 겹의 검사</h3>

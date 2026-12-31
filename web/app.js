@@ -4,14 +4,30 @@ import * as view from './view.js';
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const MODELS = [
-  ['food_beverage_bottledWater_f01', '물병', ['cup', 'tray']],
-  ['food_beverage_can_n01', '음료 캔', ['cup', 'tray']],
-  ['handTool_wrench_1_2in_b01', '1/2인치 렌치', ['rack', 'tray']],
-  ['handTool_hammer_rubberMallet_a01', '고무망치', ['rack', 'tray']],
-  ['handTool_screwdriver_phillips_ph1_a01', 'PH1 드라이버', ['rack', 'tray']]
-].map(([id, name, products]) => ({ id, name, products }));
-const [BOTTLE, CAN, WRENCH, MALLET, DRIVER] = MODELS.map(m => m.id);
-const MAX_ITEMS = 6;
+  ['food_beverage_bottledWater_f01', '물병', 'drinks', 'cup'],
+  ['food_beverage_can_n01', '음료 캔', 'drinks', 'cup'],
+  ['food_beverage_coffeeCup_f01', '테이크아웃 컵', 'drinks', 'cup'],
+  ['dishware_cup_paper_a01', '종이컵', 'drinks', 'cup'],
+  ['dishware_glass_8oz_a01', '유리잔', 'drinks', 'cup'],
+  ['food_beverage_bottledDrink_c01', '병 음료', 'drinks', 'cup'],
+  ['dishware_plastic_cup_a01', '플라스틱 컵', 'drinks', 'cup'],
+  ['handTool_wrench_1_2in_b01', '1/2인치 렌치', 'tools', 'rack'],
+  ['handTool_hammer_rubberMallet_a01', '고무망치', 'tools', 'rack'],
+  ['handTool_screwdriver_phillips_ph1_a01', 'PH1 드라이버', 'tools', 'rack'],
+  ['handTool_ratchet_b01', '래칫 렌치', 'tools', 'rack'],
+  ['handTool_wrench_3_8in_b01', '3/8인치 렌치', 'tools', 'rack'],
+  ['handTool_screwdriver_slotted_55mm_a01', '5.5mm 일자 드라이버', 'tools', 'rack'],
+  ['handTool_screwdriver_torx_t30_a01', 'T30 별 드라이버', 'tools', 'rack'],
+  ['handTool_socket_1_2in_a01', '1/2인치 소켓', 'tools'],
+  ['utensils_scissors_c01', '가위', 'life'],
+  ['stationery_pen_metal_a01', '금속 펜', 'life'],
+  ['power_battery_9v_a01', '9V 건전지', 'life'],
+  ['kitchenware_spoon_b01', '숟가락', 'life'],
+  ['kitchenware_fork_d01', '포크', 'life']
+].map(([id, name, category, holder], order) => ({ id, name, category, holder, order }));
+const catalog = new Map(MODELS.map(m => [m.id, m]));
+const available = kind => MODELS.filter(m => kind === 'tray' || m.holder === kind);
+const MAX_ITEMS = 10;
 // Degrees the round cutters may be turned when Sculta's strict solver meets a grazing seam.
 const TWISTS = [2.05, 1.68, .94, 2.79, .41];
 
@@ -28,24 +44,66 @@ const FIELDS = [
 ];
 const DEFAULTS = { wall: 3, gap: .6, screw: 4, cupDepth: 62, pocket: 55, drawerW: 320, drawerD: 260, drawerH: 80, infill: 20 };
 const LOADS = {
-  cup: { [BOTTLE]: 1, [CAN]: 1 },
-  rack: { [WRENCH]: 1, [MALLET]: 1, [DRIVER]: 1 },
-  tray: { [BOTTLE]: 1, [CAN]: 1, [WRENCH]: 1, [DRIVER]: 1 }
+  cup: ['food_beverage_bottledWater_f01', 'food_beverage_can_n01'],
+  rack: ['handTool_wrench_1_2in_b01', 'handTool_hammer_rubberMallet_a01', 'handTool_screwdriver_phillips_ph1_a01'],
+  tray: ['food_beverage_bottledWater_f01', 'food_beverage_can_n01', 'handTool_wrench_1_2in_b01', 'handTool_screwdriver_phillips_ph1_a01']
 };
+const SAMPLE = [
+  'handTool_wrench_1_2in_b01', 'handTool_screwdriver_phillips_ph1_a01', 'handTool_wrench_3_8in_b01',
+  'handTool_socket_1_2in_a01', 'handTool_socket_1_2in_a01', 'stationery_pen_metal_a01',
+  'power_battery_9v_a01', 'power_battery_9v_a01', 'kitchenware_spoon_b01', 'kitchenware_fork_d01'
+];
 
-let maker, measured = {}, thumbs = {}, nextId = 1;
+const measured = {}, thumbs = {};
+let maker, nextId = 1;
 let values, product = 'cup', layouts, viewMode = 'solid', scrubs, selected = null;
 let design = null, built = null, revision = 0, timer = 0, buildError = '';
 
 const layout = () => layouts[product];
-const nameOf = id => MODELS.find(m => m.id === id).name;
+const nameOf = id => catalog.get(id).name;
+const newItem = model => ({ id: nextId++, model, x: 0, y: 0, turn: false });
+let category = 'all';
+
+// Only load the models for this product. The other products reuse the same geometry and measurements.
+async function loadModels(kind) {
+  const missing = available(kind).filter(m => !measured[m.id]);
+  return Promise.all(missing.map(async m => ({ ...m, scene: await model(m.id) })));
+}
+
+function register(models) {
+  if (!models.length) return;
+  for (const { id, name, scene } of models) {
+    const { positions, triangles } = view.addTemplate(id, scene);
+    measured[id] = maker.Measure(id, name, positions, triangles);
+  }
+  Object.assign(thumbs, view.thumbnails(models.map(m => m.id)));
+}
+
+async function switchProduct(next) {
+  clearTimeout(timer);
+  revision++;
+  document.body.dataset.build = 'pending';
+  $('.workshop').inert = true;
+  $('#status').textContent = '물건 모형을 불러오는 중…';
+  try {
+    register(await loadModels(next));
+    product = next;
+    category = 'all';
+    selected = null;
+    showControls();
+    $('#status').textContent = '실행 준비 완료';
+  } catch (error) {
+    $('#status').textContent = `모형을 불러오지 못했습니다. 다시 선택해 주세요. ${error.message}`;
+  } finally {
+    $('.workshop').inert = false;
+    update({ frame: true, wait: 0 });
+  }
+}
 
 function reset() {
   values = { ...DEFAULTS };
-  layouts = Object.fromEntries(Object.entries(LOADS).map(([key, counts]) => [key, {
-    auto: true,
-    items: Object.entries(counts).flatMap(([id, count]) => Array.from({ length: count }, () => ({ id: nextId++, model: id, x: 0, y: 0, turn: false })))
-  }]));
+  layouts = Object.fromEntries(Object.entries(LOADS).map(([key, ids]) => [key, { auto: true, items: ids.map(newItem) }]));
+  category = 'all';
   scrubs = { solid: 0, xray: 0, section: 74, bed: 100 };
   selected = null;
 }
@@ -139,10 +197,18 @@ function findings() {
 function show() {
   const list = findings(), errors = list.filter(c => c.level === 'error'), warnings = list.filter(c => c.level === 'warn');
   view.showItems(design.items, new Set(errors.flatMap(c => c.items)), selected);
-  $('#checks').replaceChildren(...list.map(c => {
+  // Keep every affected object highlighted but group repeated messages from identical objects.
+  const messages = new Map();
+  for (const c of list) {
+    const report = messages.get(c.text);
+    if (report) report.count++;
+    else messages.set(c.text, { ...c, count: 1 });
+  }
+  $('#checks').replaceChildren(...Array.from(messages.values(), c => {
     const li = document.createElement('li');
     Object.assign(li.dataset, { level: c.level, check: c.id });
-    li.append(Object.assign(document.createElement('span'), { textContent: c.text }));
+    const textContent = c.count === 1 ? c.text : `${c.text} (${c.count}건)`;
+    li.append(Object.assign(document.createElement('span'), { textContent }));
     return li;
   }));
   const worst = errors[0] ?? warnings[0];
@@ -155,17 +221,10 @@ function show() {
     const [grams, metres] = maker.Filament(built.volume, built.surface_area, Number($('#material').value), values.infill);
     $('#volume').textContent = `${(built.volume / 1000).toFixed(1)} cm³`;
     $('#filament').textContent = `${grams.toFixed(0)} g · ${metres.toFixed(1)} m`;
-  } else if (!design.code) $('#volume').textContent = $('#filament').textContent = '–';
+  } else $('#volume').textContent = $('#filament').textContent = '–';
 
   const exportable = built && !errors.length;
   $$('[data-export]').forEach(b => { b.disabled = !exportable; });
-  const total = layout().items.length;
-  for (const li of $$('#objects li')) {
-    const count = layout().items.filter(i => i.model === li.dataset.model).length;
-    li.querySelector('output').textContent = count;
-    li.querySelector('[data-step="-1"]').disabled = !count;
-    li.querySelector('[data-step="1"]').disabled = total >= MAX_ITEMS;
-  }
   const item = layout().items.find(i => i.id === selected);
   $('#move').hidden = !item;
   if (item) $('#move-name').textContent = `${nameOf(item.model)} 옮기기 · ${product === 'tray' ? `${item.x.toFixed(0)}, ${item.y.toFixed(0)}` : item.x.toFixed(0)} mm`;
@@ -174,17 +233,43 @@ function show() {
   $('#arrange').textContent = layout().auto ? '자동으로 배치됨' : '자동 배치로 되돌리기';
 }
 
+function showCounts() {
+  const total = layout().items.length;
+  $('#item-count').textContent = `${total} / ${MAX_ITEMS}개`;
+  $('#clear-items').disabled = total === 0;
+  $('#empty-selection').hidden = category !== 'selected' || total !== 0;
+  for (const li of $$('#objects li')) {
+    const count = layout().items.filter(i => i.model === li.dataset.model).length;
+    li.hidden = category === 'selected' ? !count : category !== 'all' && category !== li.dataset.category;
+    li.classList.toggle('packed', count > 0);
+    li.querySelector('output').textContent = count;
+    li.querySelector('[data-step="-1"]').disabled = !count;
+    li.querySelector('[data-step="1"]').disabled = total >= MAX_ITEMS;
+  }
+}
+
+function filterObjects(next) {
+  category = next;
+  $$('#categories button').forEach(b => b.setAttribute('aria-pressed', b.dataset.category === category));
+  showCounts();
+  $('#objects').scrollTop = 0;
+}
+
 function showControls() {
   $$('[data-product]').forEach(b => b.setAttribute('aria-pressed', b.dataset.product === product));
   $$('#fields .field').forEach(f => { f.hidden = !f.dataset.products.includes(product); });
   $$('.field').forEach(f => f.sync());
-  $('#objects').replaceChildren(...MODELS.filter(m => m.products.includes(product)).map(({ id, name }) => {
+  const choices = available(product);
+  $('#model-count').textContent = `${choices.length}종`;
+  $('#objects').replaceChildren(...choices.map(({ id, name, category }) => {
     const li = document.createElement('li');
     li.dataset.model = id;
-    li.innerHTML = `<img src="${thumbs[id]}" alt=""><div><strong>${name}</strong><span class="size">${measured[id].map(v => v.toFixed(1)).join(' × ')} mm</span></div>
+    li.dataset.category = category;
+    li.innerHTML = `<img src="${thumbs[id]}" alt=""><div><strong>${name}</strong><span class="size">${measured[id].map(v => v.toFixed(1)).join('×')}&nbsp;mm</span></div>
       <div class="stepper"><button data-step="-1" aria-label="${name} 빼기">−</button><output>0</output><button data-step="1" aria-label="${name} 더하기">+</button></div>`;
     return li;
   }));
+  filterObjects(category);
 }
 
 function field([key, label, min, max, step, unit, products = '']) {
@@ -273,9 +358,22 @@ function wire() {
   $('#products').addEventListener('click', e => {
     const next = e.target.dataset.product;
     if (!next || next === product) return;
-    product = next;
+    switchProduct(next);
+  });
+  $('#categories').addEventListener('click', e => {
+    if (e.target.dataset.category) filterObjects(e.target.dataset.category);
+  });
+  $('#clear-items').addEventListener('click', () => {
+    layouts[product] = { auto: true, items: [] };
     selected = null;
-    showControls();
+    if (category === 'selected') filterObjects('all');
+    else showCounts();
+    update({ wait: 0 });
+  });
+  $('#sample-tray').addEventListener('click', () => {
+    layouts.tray = { auto: true, items: SAMPLE.map(newItem) };
+    selected = null;
+    filterObjects('selected');
     update({ frame: true, wait: 0 });
   });
   $('#views').addEventListener('click', e => {
@@ -295,9 +393,10 @@ function wire() {
     const step = Number(e.target.dataset.step), id = e.target.closest('li')?.dataset.model;
     if (!step) return;
     const { items } = layout();
-    if (step > 0) items.push({ id: nextId++, model: id, x: 0, y: 0, turn: false });
+    if (step > 0) items.push(newItem(id));
     else items.splice(items.findLastIndex(i => i.model === id), 1);
-    items.sort((a, b) => MODELS.findIndex(m => m.id === a.model) - MODELS.findIndex(m => m.id === b.model));
+    items.sort((a, b) => catalog.get(a.model).order - catalog.get(b.model).order);
+    showCounts();
     layout().auto = true;
     selected = null;
     update({ frame: true });
@@ -352,13 +451,9 @@ function wire() {
 }
 
 try {
-  const [{ exports }, ...scenes] = await Promise.all([boot(), ...MODELS.map(m => model(m.id))]);
+  const [{ exports }, models] = await Promise.all([boot(), loadModels(product)]);
   maker = exports.Maker;
-  MODELS.forEach(({ id }, i) => {
-    const { positions, triangles } = view.addTemplate(id, scenes[i]);
-    measured[id] = maker.Measure(id, positions, triangles);
-  });
-  thumbs = view.thumbnails();
+  register(models);
   $('#fields').replaceChildren(...FIELDS.map(field));
   reset();
   $('#infill-field').replaceChildren(field(['infill', '내부 채움', 5, 100, 5, '%']));
@@ -372,6 +467,7 @@ try {
   if (!built) throw new Error(buildError || '첫 설계를 만들지 못했습니다.');
   // For the browser tests: where an object is on screen, and the current design.
   window.maker = { screenOf: view.screenOf, state: () => ({ design, built, items: layout().items }) };
+  $('.workshop').inert = false;
   ready();
 } catch (error) {
   fail(error);

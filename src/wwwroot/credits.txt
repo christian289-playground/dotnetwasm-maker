@@ -9,6 +9,21 @@ handTool_wrench_1_2in_b01.glb
 handTool_screwdriver_phillips_ph1_a01.glb
 handTool_hammer_rubberMallet_a01.glb
 food_beverage_can_n01.glb
+food_beverage_coffeeCup_f01.glb
+dishware_cup_paper_a01.glb
+dishware_glass_8oz_a01.glb
+food_beverage_bottledDrink_c01.glb
+dishware_plastic_cup_a01.glb
+handTool_ratchet_b01.glb
+handTool_wrench_3_8in_b01.glb
+handTool_screwdriver_slotted_55mm_a01.glb
+handTool_screwdriver_torx_t30_a01.glb
+handTool_socket_1_2in_a01.glb
+utensils_scissors_c01.glb
+stationery_pen_metal_a01.glb
+power_battery_9v_a01.glb
+kitchenware_spoon_b01.glb
+kitchenware_fork_d01.glb
 
 meshoptimizer decoder 1.3 (Three.js add-on)
 Copyright (C) 2016-2026, by Arseny Kapoulkine

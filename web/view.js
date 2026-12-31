@@ -79,7 +79,7 @@ export function addTemplate(name, root) {
 }
 
 /** Photographs each model with the live renderer for the parts list. */
-export function thumbnails() {
+export function thumbnails(names) {
   const studio = new THREE.Scene(), lens = new THREE.PerspectiveCamera(24, 1, .01, 10), result = {};
   studio.environment = scene.environment;
   const light = new THREE.DirectionalLight(0xffffff, 2.5);
@@ -87,7 +87,8 @@ export function thumbnails() {
   studio.add(light);
   renderer.setPixelRatio(1);
   renderer.setSize(128, 128, false);
-  for (const [name, root] of templates) {
+  for (const name of names) {
+    const root = templates.get(name);
     studio.add(root);
     const box = new THREE.Box3().setFromObject(root), sphere = box.getBoundingSphere(new THREE.Sphere());
     const flat = box.max.y - box.min.y < box.max.x - box.min.x;
@@ -367,7 +368,9 @@ export function frame(keepAngle = false) {
     fit(at.clone().applyMatrix4(partGroup.matrix), element.offsetWidth / 2 + 4, element.offsetHeight / 2 + 4);
   }
   bench.localToWorld(controls.target.copy(center));
-  bench.localToWorld(camera.position.copy(center).addScaledVector(out, distance * 1.04));
+  const fitDistance = distance * 1.04;
+  controls.maxDistance = Math.max(2400, fitDistance * 1.2);
+  bench.localToWorld(camera.position.copy(center).addScaledVector(out, fitDistance));
   const reach = Math.max(260, box.getSize(new THREE.Vector3()).length() * .8);
   key.target.position.copy(controls.target);
   key.position.copy(controls.target).add(new THREE.Vector3(.5, 1.1, 1).setLength(900));

@@ -37,12 +37,6 @@ public static class Layout
     /// <summary>Material left between two openings; 0 when they overlap.</summary>
     public static double Gap(Point[] a, Point[] b)
     {
-        var p = Bounds(a);
-        var q = Bounds(b);
-        var dx = Math.Max(0, Math.Max(p.X0 - q.X1, q.X0 - p.X1));
-        var dy = Math.Max(0, Math.Max(p.Y0 - q.Y1, q.Y0 - p.Y1));
-        // Separated along one axis only: the outlines may still be further apart, never closer.
-        if (Math.Max(dx, dy) > 8) return Math.Sqrt(dx * dx + dy * dy);
         if (Contains(a, b[0]) || Contains(b, a[0])) return 0;
         var best = double.MaxValue;
         for (var i = 0; i < a.Length; i++)
@@ -83,35 +77,44 @@ public static class Layout
         var n = sizes.Length;
         var best = new (double X, double Y, bool Turn)[n];
         var bestScore = double.MaxValue;
-        var placed = new (double X, double Y, double W, double D)[n];
+        var placed = new (double X, double Y, double W, double D, bool Turn)[n];
+        // For larger sets, branch on the first four items in each order. At each later step
+        // compare both orientations locally instead of doubling the number of complete layouts.
+        var branch = n <= 6 ? n : 4;
         foreach (var order in Orders(sizes))
-            for (var turns = 0; turns < 1 << n; turns++)
+            for (var turns = 0; turns < 1 << branch; turns++)
             {
                 double width = 0, depth = 0;
                 for (var i = 0; i < n; i++)
                 {
-                    var turn = (turns >> order[i] & 1) == 1;
-                    var (w, d) = turn ? (sizes[order[i]].D, sizes[order[i]].W) : sizes[order[i]];
-                    var pick = (X: 0.0, Y: 0.0);
+                    var size = sizes[order[i]];
                     var cost = double.MaxValue;
-                    for (var a = -1; a < i; a++)
-                        for (var b = -1; b < i; b++)
+                    var first = (turns >> i) & 1;
+                    for (var turn = first; turn <= (i < branch ? first : 1); turn++)
+                    {
+                        var (w, d) = turn == 0 ? size : (size.D, size.W);
+                        for (var a = -1; a < i; a++)
                         {
                             var x = a < 0 ? 0 : placed[a].X + placed[a].W + wall;
-                            var y = b < 0 ? 0 : placed[b].Y + placed[b].D + wall;
-                            double nw = Math.Max(width, x + w), nd = Math.Max(depth, y + d);
-                            var c = Score(nw, nd) + (x + y) * 1e-3;
-                            if (c < cost && Free(x, y, w, d, i)) (pick, cost) = ((x, y), c);
+                            var nw = Math.Max(width, x + w);
+                            for (var b = -1; b < i; b++)
+                            {
+                                var y = b < 0 ? 0 : placed[b].Y + placed[b].D + wall;
+                                var c = Score(nw, Math.Max(depth, y + d)) + (x + y) * 1e-3;
+                                if (c >= cost || !Free(x, y, w, d, i)) continue;
+                                placed[i] = (x, y, w, d, turn == 1);
+                                cost = c;
+                            }
                         }
-                    placed[i] = (pick.X, pick.Y, w, d);
-                    width = Math.Max(width, pick.X + w);
-                    depth = Math.Max(depth, pick.Y + d);
+                    }
+                    width = Math.Max(width, placed[i].X + placed[i].W);
+                    depth = Math.Max(depth, placed[i].Y + placed[i].D);
                 }
                 var score = Score(width, depth);
                 if (score >= bestScore) continue;
                 bestScore = score;
                 for (var i = 0; i < n; i++)
-                    best[order[i]] = (placed[i].X + placed[i].W / 2 - width / 2, placed[i].Y + placed[i].D / 2 - depth / 2, (turns >> order[i] & 1) == 1);
+                    best[order[i]] = (placed[i].X + placed[i].W / 2 - width / 2, placed[i].Y + placed[i].D / 2 - depth / 2, placed[i].Turn);
             }
         return best;
 

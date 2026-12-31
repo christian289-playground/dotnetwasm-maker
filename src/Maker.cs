@@ -16,10 +16,10 @@ public static partial class Maker
 
     /// <summary>Measures a GLB once; returns its length, width and thickness in millimetres.</summary>
     [JSExport]
-    public static double[] Measure(string name, double[] metres, int[] triangles)
+    public static double[] Measure(string model, string name, double[] metres, int[] triangles)
     {
         var shape = new Shape(name, metres, triangles);
-        Shapes[name] = shape;
+        Shapes[model] = shape;
         return [shape.Length, shape.Width, shape.Thick];
     }
 
