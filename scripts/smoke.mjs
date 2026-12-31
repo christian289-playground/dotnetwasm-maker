@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 import { verify } from './browser.mjs';
+import { compareRenderers } from './renderers.mjs';
 
 const near = (actual, expected, tolerance, what) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${what}: ${actual} ≠ ${expected} (±${tolerance})`);
@@ -80,6 +81,7 @@ await verify(async (page, checkPage) => {
 
   // 컵 홀더: 실제 캔 지름에서 나온 구멍, 치수 변경, 잘못된 값
   const cup = await sound();
+  await compareRenderers(page, '.viewport');
   assert.equal(cup.items.length, 2);
   await download();
   const footprint = cup.items[1].footprint, xs = footprint.filter((_, i) => i % 2 === 0);
