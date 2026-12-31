@@ -2,12 +2,14 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createSwitch } from '../silk/switch.js';
 
 const BAD = 0xff5a52;
 const canvas = document.querySelector('#scene');
 const labels = document.querySelector('#labels');
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+const output = createSwitch(renderer);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -445,7 +447,7 @@ function draw() {
   if (controls.update()) dirty = true;
   if (!dirty) return;
   dirty = false;
-  renderer.render(scene, camera);
+  output.render(scene, camera);
   const { clientWidth: w, clientHeight: h } = canvas;
   for (const { element, at } of dimensions) {
     spot.copy(at).applyMatrix4(partGroup.matrixWorld).project(camera);
@@ -457,5 +459,6 @@ function draw() {
   }
 }
 controls.addEventListener('change', invalidate);
+output.mount(document.querySelector('.intro'), invalidate);
 resize();
 requestAnimationFrame(draw);
