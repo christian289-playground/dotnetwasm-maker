@@ -178,6 +178,68 @@ await verify(async (page, checkPage) => {
   await page.click('#reset');
   await sound();
 
+  // A tapered cup needs space for the wider lip both above the holder and against the wall.
+  const add = name => page.getByRole('button', { name: `${name} 더하기`, exact: true }).click();
+  async function loadItems(names) {
+    await page.click('#clear-items');
+    for (const name of names) await add(name);
+    const result = await sound();
+    assert.equal(result.items.length, names.length);
+    return result;
+  }
+  await page.click('[data-product=cup]');
+  await settled();
+  const cups = await loadItems(['테이크아웃 컵', '종이컵', '플라스틱 컵']);
+  assert.ok(cups.items[0].x + 43 < cups.items[1].x - 40, '넓어지는 두 컵의 입구가 겹칩니다.');
+  await download();
+  await type('cupDepth', 120);
+  await settled();
+  assert.ok((await errors()).includes('buried'));
+  await exportable(false);
+  await type('cupDepth', 62);
+  await loadItems(['병 음료', '유리잔']);
+  await page.click('#clear-items');
+  for (let i = 1; i <= 10; i++) {
+    await add('병 음료');
+    if (i >= 7) await settled(); // 7~10개 구간도 건너뛰지 않고 형상을 완성한다.
+  }
+  assert.deepEqual(await errors(), ['bed']);
+  assert.equal(await page.locator('#checks [data-check=shallow]').count(), 1, '같은 주의사항은 한 번만 표시');
+  await exportable(false);
+  await page.click('[data-product=rack]');
+  await settled();
+  const tools = await loadItems(['래칫 렌치', '3/8인치 렌치', '5.5mm 일자 드라이버', 'T30 별 드라이버']);
+  assert.ok(tools.items.some(item => item.path[4] < 0) && tools.items.some(item => item.path.length === 3));
+  await download();
+  await page.selectOption('#bed', '350,350,350');
+  const row = await loadItems(Array(10).fill('3/8인치 렌치'));
+  assert.ok(row.printSize[0] > 256 && row.printSize[0] < 350);
+  await download();
+  await page.selectOption('#bed', '256,256,256');
+  await settled();
+  assert.deepEqual(await errors(), ['bed']);
+  await exportable(false);
+
+  await page.click('[data-product=tray]');
+  await settled();
+  await page.click('[data-category=life]');
+  await loadItems(['가위', '금속 펜', '9V 건전지', '숟가락', '포크']);
+  await page.click('#sample-tray');
+  const full = await sound();
+  assert.equal(full.items.length, 10);
+  assert.ok(full.minSpacing >= 2.995);
+  assert.ok(full.items.some(i => i.model === 'handTool_socket_1_2in_a01'));
+  assert.equal(await page.locator('#objects [data-step="1"]:enabled').count(), 0, '11번째 추가 차단');
+  await download();
+  await page.click('[data-category=selected]');
+  await page.getByRole('button', { name: '9V 건전지 빼기' }).click();
+  assert.equal((await sound()).items.length, 9);
+  await page.click('[data-category=tools]');
+  await add('1/2인치 소켓');
+  assert.equal((await sound()).items.length, 10);
+  await page.click('#reset');
+  await sound();
+
   // 좁은 화면에서도 치수 세 개가 잘리지 않고, 표시된 값이 설계 치수와 같다
   const labels = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {
     const v = document.querySelector('#viewport').getBoundingClientRect();
